@@ -491,7 +491,7 @@ const App: React.FC = () => {
       {/* Edit modal: opens over the game list so scroll position and filters are kept */}
       {editingGame && (
         <div className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-sm overflow-y-auto">
-          <div className={`relative max-w-4xl mx-auto md:my-8 min-h-full md:min-h-0 md:rounded-3xl ${theme.pageBg} ${theme.pageText} border ${theme.headerBorder} shadow-2xl px-4 md:px-8 pt-4`}>
+          <div className={`relative max-w-6xl mx-auto md:my-8 min-h-full md:min-h-0 md:rounded-3xl ${theme.pageBg} ${theme.pageText} border ${theme.headerBorder} shadow-2xl px-4 md:px-8 pt-4`}>
             <div className="flex items-center justify-between gap-4">
               <h2 className={`text-xl md:text-2xl font-black oswald uppercase tracking-tight truncate ${theme.textPrimary}`}>
                 Edit: {editingGame.isHome ? 'vs ' : '@ '}{editingGame.opponent} <span className={`text-base ${theme.textMuted}`}>{editingGame.date}</span>

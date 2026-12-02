@@ -571,9 +571,9 @@ export const GameForm: React.FC<GameFormProps> = ({ onSave, onCancel, initialDat
                 <div key={shooting.label} className={`${theme.inputBg} p-6 rounded-3xl border-2 ${theme.inputBorder} space-y-4`}>
                   <p className={`text-xs font-black ${theme.labelText} uppercase tracking-widest text-center`}>{shooting.label} (M/A)</p>
                   <div className="flex items-center gap-4">
-                    <input disabled={basic.isDnp} type="number" placeholder="0" className={`w-full ${theme.deepInputBg} border-2 ${theme.inputBorder} rounded-2xl p-5 text-center text-2xl font-bold outline-none ${theme.accentFocus} transition-all ${theme.inputText} ${theme.placeholderText}`} value={(stats as any)[shooting.fieldM]} onChange={(e) => handleStatChange(shooting.fieldM as any, e.target.value)} />
+                    <input disabled={basic.isDnp} type="number" placeholder="0" className={`w-full ${theme.deepInputBg} border-2 ${theme.inputBorder} rounded-2xl min-w-0 px-2 py-5 text-center text-2xl font-bold outline-none ${theme.accentFocus} transition-all ${theme.inputText} ${theme.placeholderText}`} value={(stats as any)[shooting.fieldM]} onChange={(e) => handleStatChange(shooting.fieldM as any, e.target.value)} />
                     <span className={`${theme.mutedText} font-bold text-3xl`}>/</span>
-                    <input disabled={basic.isDnp} type="number" placeholder="0" className={`w-full ${theme.deepInputBg} border-2 ${theme.inputBorder} rounded-2xl p-5 text-center text-2xl font-bold outline-none ${theme.accentFocus} transition-all ${theme.inputText} ${theme.placeholderText}`} value={(stats as any)[shooting.fieldA]} onChange={(e) => handleStatChange(shooting.fieldA as any, e.target.value)} />
+                    <input disabled={basic.isDnp} type="number" placeholder="0" className={`w-full ${theme.deepInputBg} border-2 ${theme.inputBorder} rounded-2xl min-w-0 px-2 py-5 text-center text-2xl font-bold outline-none ${theme.accentFocus} transition-all ${theme.inputText} ${theme.placeholderText}`} value={(stats as any)[shooting.fieldA]} onChange={(e) => handleStatChange(shooting.fieldA as any, e.target.value)} />
                   </div>
                 </div>
               ))}
