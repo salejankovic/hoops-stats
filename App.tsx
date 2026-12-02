@@ -148,24 +148,18 @@ const App: React.FC = () => {
     return comp?.logo;
   };
 
-  // Where to return in the list after editing a game
-  const returnToListRef = useRef<{ gameId: string; scrollY: number } | null>(null);
-
-  // Auto-scroll on view change: back to the edited game when returning from the form, otherwise to top
+  // Auto-scroll to top when view changes
   useEffect(() => {
-    const target = returnToListRef.current;
-    if (view === 'list' && target) {
-      returnToListRef.current = null;
-      requestAnimationFrame(() => {
-        const el = document.getElementById(`game-${target.gameId}`);
-        if (el) el.scrollIntoView({ block: 'center' });
-        else window.scrollTo({ top: target.scrollY });
-      });
-      return;
-    }
-    if (view === 'stats') returnToListRef.current = null;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [view, activeTeam]);
+
+  // Lock page scroll while the edit modal is open, so the list keeps its position
+  useEffect(() => {
+    if (!editingGame) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [editingGame]);
 
   useEffect(() => {
     const unsubStatus = storageService.onStatusChange(setSyncStatus);
@@ -204,21 +198,20 @@ const App: React.FC = () => {
   const handleSaveGame = async (gameData: Partial<GameEntry>) => {
     let newGames: GameEntry[];
     if (editingGame) {
+      // Edits happen in a modal over the list, so the list stays where it was
       newGames = games.map(g => g.id === editingGame.id ? { ...g, ...gameData } as GameEntry : g);
       setEditingGame(null);
     } else {
       // Add team to new game data
       newGames = [{ ...gameData, team: activeTeam } as GameEntry, ...games];
+      setView('list');
     }
     setGames(newGames);
     await storageService.saveGames(newGames);
-    setView('list');
   };
 
   const handleEdit = (game: GameEntry) => {
-    returnToListRef.current = { gameId: game.id, scrollY: window.scrollY };
     setEditingGame(game);
-    setView('add');
   };
 
   const handleDelete = async (id: string) => {
@@ -486,14 +479,42 @@ const App: React.FC = () => {
           {view === 'add' && (
             <GameForm
               onSave={handleSaveGame}
-              onCancel={() => { setView('list'); setEditingGame(null); }}
-              initialData={editingGame}
+              onCancel={() => setView('list')}
+              initialData={null}
               existingGames={games.filter(g => g.team === activeTeam)}
               activeTeam={activeTeam}
             />
           )}
         </div>
       </main>
+
+      {/* Edit modal: opens over the game list so scroll position and filters are kept */}
+      {editingGame && (
+        <div className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-sm overflow-y-auto">
+          <div className={`relative max-w-4xl mx-auto md:my-8 min-h-full md:min-h-0 md:rounded-3xl ${theme.pageBg} ${theme.pageText} border ${theme.headerBorder} shadow-2xl px-4 md:px-8 pt-4`}>
+            <div className="flex items-center justify-between gap-4">
+              <h2 className={`text-xl md:text-2xl font-black oswald uppercase tracking-tight truncate ${theme.textPrimary}`}>
+                Edit: {editingGame.isHome ? 'vs ' : '@ '}{editingGame.opponent} <span className={`text-base ${theme.textMuted}`}>{editingGame.date}</span>
+              </h2>
+              <button
+                onClick={() => setEditingGame(null)}
+                className={`p-3 shrink-0 ${theme.buttonBg} rounded-2xl ${theme.textSecondary} ${theme.hoverText} ${theme.buttonHover} transition-all`}
+                title="Close without saving"
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            </div>
+            <GameForm
+              key={editingGame.id}
+              onSave={handleSaveGame}
+              onCancel={() => setEditingGame(null)}
+              initialData={editingGame}
+              existingGames={games.filter(g => g.team === activeTeam)}
+              activeTeam={activeTeam}
+            />
+          </div>
+        </div>
+      )}
 
       {showSyncSettings && <SyncSettings onClose={() => setShowSyncSettings(false)} />}
 

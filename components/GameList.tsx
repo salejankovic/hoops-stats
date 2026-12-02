@@ -433,7 +433,7 @@ export const GameList: React.FC<GameListProps> = ({ games, onEdit, onDelete, act
                     className="w-20 h-20 object-contain flex-shrink-0"
                   />
                   <div className="flex-1 min-w-0">
-                    <h4 className={`font-black text-4xl ${colors.primaryText} truncate oswald tracking-tight transition-colors`}>
+                    <h4 onClick={() => onEdit(game)} title="Edit game" className={`font-black text-4xl ${colors.primaryText} truncate oswald tracking-tight transition-colors cursor-pointer hover:underline`}>
                       {game.isHome ? 'vs ' : '@ '}{game.opponent}
                     </h4>
                     <div className="flex items-center gap-4 mt-3">
@@ -634,7 +634,7 @@ export const GameList: React.FC<GameListProps> = ({ games, onEdit, onDelete, act
               {/* Center: Opponent & Score */}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <h4 className={`font-black text-xl ${colors.primaryText} truncate oswald tracking-tight transition-colors`}>
+                  <h4 onClick={() => onEdit(game)} title="Edit game" className={`font-black text-xl ${colors.primaryText} truncate oswald tracking-tight transition-colors cursor-pointer hover:underline`}>
                     {game.isHome ? 'vs ' : '@ '}{game.opponent}
                   </h4>
                   {game.isDnp && <span className="text-xs font-black bg-red-900/40 text-red-400 px-2 py-1 rounded-lg uppercase tracking-widest">DNP</span>}
