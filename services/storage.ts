@@ -290,7 +290,8 @@ class StorageService {
   }
 
   // Load app settings (teams/competitions with logos) from Supabase
-  async loadAppSettings(): Promise<AppSettings> {
+  // Returns null when the settings could not be read (so callers never treat a failed load as "no logos")
+  async loadAppSettings(): Promise<AppSettings | null> {
     // NOTE: We don't use localStorage for app settings because base64 logos are too large
     // and cause QuotaExceededError. Settings are stored only in Supabase.
 
@@ -336,7 +337,7 @@ class StorageService {
           return getDefaultAppSettings();
         }
         console.error('[AppSettings] Error loading from Supabase:', error);
-        throw error;
+        return null;
       }
 
       if (data?.settings) {
@@ -352,12 +353,13 @@ class StorageService {
       return getDefaultAppSettings();
     } catch (error) {
       console.error('Error loading app settings from Supabase:', error);
-      return getDefaultAppSettings();
+      return null;
     }
   }
 
   // Save app settings (teams/competitions with logos) to Supabase
-  async saveAppSettings(settings: AppSettings): Promise<void> {
+  // Returns true only when the settings were written to the database
+  async saveAppSettings(settings: AppSettings): Promise<boolean> {
     // NOTE: We don't cache to localStorage because base64 logos are too large
     // and cause QuotaExceededError. Settings are stored only in Supabase.
 
@@ -379,7 +381,7 @@ class StorageService {
 
     if (!this.client || !this.currentUser) {
       console.error('[AppSettings] Cannot save - no Supabase client or user');
-      return;
+      return false;
     }
 
     // SAFEGUARD: Check current database state before saving
@@ -388,11 +390,17 @@ class StorageService {
     const newCompsWithLogos = settings.competitions.filter(c => !!c.logo).length;
 
     try {
-      const { data: currentData } = await this.client
+      const { data: currentData, error: readError } = await this.client
         .from('app_settings')
         .select('settings')
         .eq('user_id', this.currentUser.uid)
         .single();
+
+      // If we cannot see what is in the database, we cannot know whether this save would wipe logos
+      if (readError && readError.code !== 'PGRST116') {
+        console.error('[AppSettings] BLOCKED: could not read current settings before saving:', readError);
+        return false;
+      }
 
       if (currentData?.settings) {
         const currentSettings = currentData.settings as AppSettings;
@@ -405,11 +413,11 @@ class StorageService {
         // If we would lose logos, refuse to save (unless we're adding more logos)
         if (currentTeamsWithLogos > 0 && newTeamsWithLogos < currentTeamsWithLogos) {
           console.error('[AppSettings] BLOCKED: Would lose', currentTeamsWithLogos - newTeamsWithLogos, 'team logos. Refusing to save.');
-          return;
+          return false;
         }
         if (currentCompsWithLogos > 0 && newCompsWithLogos < currentCompsWithLogos) {
           console.error('[AppSettings] BLOCKED: Would lose', currentCompsWithLogos - newCompsWithLogos, 'competition logos. Refusing to save.');
-          return;
+          return false;
         }
       }
 
@@ -449,8 +457,10 @@ class StorageService {
       }
 
       this.updateSyncTime();
+      return true;
     } catch (error) {
       console.error('Error saving app settings to Supabase:', error);
+      return false;
     }
   }
 }

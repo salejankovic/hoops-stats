@@ -27,6 +27,8 @@ const App: React.FC = () => {
   const [showTeamManager, setShowTeamManager] = useState(false);
   const [appSettings, setAppSettings] = useState<AppSettings>(getDefaultSettings());
   const [appSettingsLoaded, setAppSettingsLoaded] = useState(false);
+  // True when the logos/settings could not be read from the database; saving is blocked so nothing gets overwritten
+  const [settingsLoadFailed, setSettingsLoadFailed] = useState(false);
   const [isAppReady, setIsAppReady] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [config, setConfig] = useState<StorageConfig>(storageService.getConfig());
@@ -45,6 +47,13 @@ const App: React.FC = () => {
     const loadSettings = async () => {
       console.log('[App] Loading settings for user:', user.email);
       const settings = await storageService.loadAppSettings();
+      if (!settings) {
+        // Do NOT fall back to empty settings: auto-sync would then save them over the real ones
+        console.error('[App] Settings failed to load; auto-sync and saving are disabled for this session');
+        setSettingsLoadFailed(true);
+        return;
+      }
+      setSettingsLoadFailed(false);
       const teamsWithLogos = settings.teams.filter(t => !!t.logo).length;
       const compsWithLogos = settings.competitions.filter(c => !!c.logo).length;
       console.log('[App] Settings loaded:', settings.teams.length, 'teams,', teamsWithLogos, 'with logos');
@@ -122,7 +131,11 @@ const App: React.FC = () => {
   }, [user, games, appSettingsLoaded]);
 
   // Handle saving settings from the manager
-  const handleSaveSettings = (settings: AppSettings) => {
+  const handleSaveSettings = async (settings: AppSettings) => {
+    if (settingsLoadFailed) {
+      alert('Teams & logos could not be loaded from the database, so saving is disabled to avoid overwriting them. Reload the page and try again.');
+      return;
+    }
     const teamsWithLogos = settings.teams.filter(t => !!t.logo).length;
     const compsWithLogos = settings.competitions.filter(c => !!c.logo).length;
     console.log('[SaveSettings] Manual save - teams:', settings.teams.length, 'with logos:', teamsWithLogos);
@@ -133,7 +146,10 @@ const App: React.FC = () => {
       console.log('[SaveSettings] First comp with logo:', firstCompWithLogo.name, 'logo length:', firstCompWithLogo.logo?.length);
     }
     setAppSettings(settings);
-    storageService.saveAppSettings(settings);
+    const ok = await storageService.saveAppSettings(settings);
+    if (!ok) {
+      alert('Saving teams & logos to the database FAILED. Your changes are only visible until you reload. Export a JSON backup now, then reload and try again.');
+    }
   };
 
   // Helper to get team logo by name
@@ -226,7 +242,7 @@ const App: React.FC = () => {
   const handleExport = () => {
     const choice = confirm("Export to Excel/CSV? (Cancel for JSON Backup)");
     if (choice) exportToCSV(games);
-    else exportToJSON(games);
+    else exportToJSON(games, settingsLoadFailed ? undefined : appSettings);
   };
 
   const handleFileImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -237,11 +253,23 @@ const App: React.FC = () => {
     reader.onload = async (e) => {
       try {
         const content = e.target?.result as string;
-        const importedGames = JSON.parse(content);
+        const parsed = JSON.parse(content);
+        // Old backups are a plain array of games; new ones are { games, settings }
+        const importedGames = Array.isArray(parsed) ? parsed : parsed?.games;
+        const importedSettings: AppSettings | undefined = Array.isArray(parsed) ? undefined : parsed?.settings;
         if (Array.isArray(importedGames)) {
           if (confirm(`Import ${importedGames.length} games? This will replace existing data.`)) {
             setGames(importedGames);
             await storageService.saveGames(importedGames);
+          }
+        }
+        if (importedSettings?.teams && importedSettings?.competitions) {
+          const logoCount = [...importedSettings.teams, ...importedSettings.competitions].filter(x => !!x.logo).length;
+          if (confirm(`Restore ${importedSettings.teams.length} teams and ${importedSettings.competitions.length} competitions (${logoCount} logos) from this backup? This replaces current teams & logos.`)) {
+            setAppSettings(importedSettings);
+            setSettingsLoadFailed(false);
+            const ok = await storageService.saveAppSettings(importedSettings);
+            alert(ok ? 'Teams & logos restored.' : 'Restoring teams & logos FAILED (see console).');
           }
         }
       } catch (err) {
@@ -473,6 +501,11 @@ const App: React.FC = () => {
       </div>
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-6 py-10">
+        {settingsLoadFailed && (
+          <div className="mb-8 p-4 rounded-2xl border-2 border-red-500/50 bg-red-500/10 text-red-500 text-sm font-bold">
+            Team & competition logos could not be loaded from the database. Saving logos is disabled until a reload succeeds, so nothing gets overwritten.
+          </div>
+        )}
         <div className={view === 'add' ? 'max-w-4xl mx-auto' : ''}>
           {view !== 'stats' && <div className={view === 'list' ? '' : 'hidden'}><GameList games={games.filter(g => g.team === activeTeam)} onEdit={handleEdit} onDelete={handleDelete} activeTeam={activeTeam} appSettings={appSettings} /></div>}
           {view === 'stats' && <StatsDashboard games={games.filter(g => g.team === activeTeam)} />}

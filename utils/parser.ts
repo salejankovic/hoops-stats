@@ -1,5 +1,5 @@
 
-import { GameEntry, GameStats } from '../types';
+import { GameEntry, GameStats, AppSettings } from '../types';
 
 export const parseRawGameText = (text: string): Partial<GameEntry> | null => {
   try {
@@ -78,14 +78,18 @@ export const parseRawGameText = (text: string): Partial<GameEntry> | null => {
   }
 };
 
-export const exportToJSON = (games: GameEntry[]) => {
-  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(games, null, 2));
+// Full backup: games plus teams/competitions with their logos
+export const exportToJSON = (games: GameEntry[], settings?: AppSettings) => {
+  const backup = { version: 2, exportedAt: new Date().toISOString(), games, settings };
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
-  link.setAttribute("href", dataStr);
+  link.setAttribute("href", url);
   link.setAttribute("download", `hoops_stats_backup_${new Date().toISOString().split('T')[0]}.json`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
 export const exportToCSV = (games: GameEntry[]) => {
