@@ -9,6 +9,7 @@ import { TeamCompetitionManager } from './components/TeamCompetitionManager';
 import { Auth } from './components/Auth';
 import { exportToCSV, exportToJSON } from './utils/parser';
 import { storageService } from './services/storage';
+import { shrinkLogo, LOGO_SHRINK_THRESHOLD } from './utils/logo';
 
 // Default settings
 const getDefaultSettings = (): AppSettings => ({
@@ -60,6 +61,21 @@ const App: React.FC = () => {
       console.log('[App] Settings loaded:', settings.competitions.length, 'comps,', compsWithLogos, 'with logos');
       setAppSettings(settings);
       setAppSettingsLoaded(true);
+
+      // Old uploads were full-size images that made the settings record huge (and slow/failing to load).
+      // Shrink any oversized logo once and save; the logo count stays the same, so nothing is lost.
+      const isBig = (logo?: string) => !!logo && logo.startsWith('data:image') && logo.length > LOGO_SHRINK_THRESHOLD;
+      if ([...settings.teams, ...settings.competitions].some(x => isBig(x.logo))) {
+        const shrinkAll = <T extends { logo?: string }>(items: T[]) =>
+          Promise.all(items.map(async x => (isBig(x.logo) ? { ...x, logo: await shrinkLogo(x.logo!) } : x)));
+        const shrunk: AppSettings = {
+          teams: await shrinkAll(settings.teams),
+          competitions: await shrinkAll(settings.competitions),
+        };
+        console.log('[App] Shrinking oversized logos:', JSON.stringify(settings).length, '->', JSON.stringify(shrunk).length, 'chars');
+        setAppSettings(shrunk);
+        await storageService.saveAppSettings(shrunk);
+      }
     };
     setAppSettingsLoaded(false);
     hasInitialSyncedRef.current = false; // Reset sync flag when user changes

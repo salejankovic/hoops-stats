@@ -1,6 +1,7 @@
 
 import React, { useState, useRef } from 'react';
 import { TeamConfig, CompetitionConfig, AppSettings, TeamName } from '../types';
+import { shrinkLogo } from '../utils/logo';
 
 interface TeamCompetitionManagerProps {
   settings: AppSettings;
@@ -11,29 +12,6 @@ interface TeamCompetitionManagerProps {
 
 // Default placeholder logo (simple basketball icon as SVG data URI)
 const PLACEHOLDER_LOGO = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM2NjY2NjYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxwYXRoIGQ9Ik0xMiAydjIwIi8+PHBhdGggZD0iTTIgMTJoMjAiLz48cGF0aCBkPSJNMTIgMmE4IDggMCAwIDAgOCA4Ii8+PHBhdGggZD0iTTEyIDIyYTggOCAwIDAgMCA4LTgiLz48cGF0aCBkPSJNMTIgMmE4IDggMCAwIDEtOCA4Ii8+PHBhdGggZD0iTTEyIDIyYTggOCAwIDAgMS04LTgiLz48L3N2Zz4=';
-
-// Resize a logo to at most LOGO_MAX_PX on its longest side (keeps transparency).
-// Falls back to the original if the browser can't decode it.
-const LOGO_MAX_PX = 256;
-const shrinkLogo = (dataUrl: string): Promise<string> =>
-  new Promise(resolve => {
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, LOGO_MAX_PX / Math.max(img.width || 1, img.height || 1));
-      const w = Math.max(1, Math.round((img.width || LOGO_MAX_PX) * scale));
-      const h = Math.max(1, Math.round((img.height || LOGO_MAX_PX) * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return resolve(dataUrl);
-      ctx.drawImage(img, 0, 0, w, h);
-      const small = canvas.toDataURL('image/png');
-      resolve(small.length < dataUrl.length ? small : dataUrl);
-    };
-    img.onerror = () => resolve(dataUrl);
-    img.src = dataUrl;
-  });
 
 // Theme configuration
 const baseThemes = {

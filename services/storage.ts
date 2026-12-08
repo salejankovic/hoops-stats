@@ -229,24 +229,37 @@ class StorageService {
     try {
       this.notifyStatusListeners('syncing');
 
-      // Delete all existing games for this user
-      await this.client
-        .from('games')
-        .delete()
-        .eq('user_id', this.currentUser.uid);
-
-      // Insert all games
+      // Upsert first, then remove only games that are no longer in the list.
+      // (Previously everything was deleted before inserting: a failed insert would have wiped all games.)
       const rows = games.map(game => ({
         id: game.id,
         user_id: this.currentUser!.uid,
         payload: game,
       }));
 
-      const { error } = await this.client
-        .from('games')
-        .insert(rows);
+      if (rows.length > 0) {
+        const { error } = await this.client
+          .from('games')
+          .upsert(rows, { onConflict: 'id' });
+        if (error) throw error;
+      }
 
-      if (error) throw error;
+      const { data: existing, error: listError } = await this.client
+        .from('games')
+        .select('id')
+        .eq('user_id', this.currentUser.uid);
+      if (listError) throw listError;
+
+      const keep = new Set(games.map(g => g.id));
+      const staleIds = (existing || []).map((r: { id: string }) => r.id).filter(id => !keep.has(id));
+      if (staleIds.length > 0) {
+        const { error: delError } = await this.client
+          .from('games')
+          .delete()
+          .eq('user_id', this.currentUser.uid)
+          .in('id', staleIds);
+        if (delError) throw delError;
+      }
 
       this.notifyStatusListeners('synced');
       this.updateSyncTime();
