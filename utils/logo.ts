@@ -1,6 +1,12 @@
-// Resize a logo to at most LOGO_MAX_PX on its longest side (keeps transparency).
-// Falls back to the original if the browser can't decode it.
-export const LOGO_MAX_PX = 256;
+// Logos are shown at most 80px wide; 160px keeps them sharp on retina screens.
+export const LOGO_MAX_PX = 160;
+
+// Logos larger than this (as a data URL) get shrunk automatically after load
+export const LOGO_SHRINK_THRESHOLD = 40_000;
+
+// Resize a logo to at most LOGO_MAX_PX on its longest side, keeping transparency.
+// Uses WebP when the browser supports it (much smaller than PNG), otherwise PNG.
+// Falls back to the original if the browser can't decode it or the result isn't smaller.
 export const shrinkLogo = (dataUrl: string): Promise<string> =>
   new Promise(resolve => {
     const img = new Image();
@@ -14,12 +20,12 @@ export const shrinkLogo = (dataUrl: string): Promise<string> =>
       const ctx = canvas.getContext('2d');
       if (!ctx) return resolve(dataUrl);
       ctx.drawImage(img, 0, 0, w, h);
-      const small = canvas.toDataURL('image/png');
-      resolve(small.length < dataUrl.length ? small : dataUrl);
+      const webp = canvas.toDataURL('image/webp', 0.85);
+      const candidates = [canvas.toDataURL('image/png')];
+      if (webp.startsWith('data:image/webp')) candidates.push(webp);
+      const best = candidates.reduce((a, b) => (b.length < a.length ? b : a));
+      resolve(best.length < dataUrl.length ? best : dataUrl);
     };
     img.onerror = () => resolve(dataUrl);
     img.src = dataUrl;
   });
-
-// Logos larger than this (as a data URL) get shrunk automatically after load
-export const LOGO_SHRINK_THRESHOLD = 150_000;
