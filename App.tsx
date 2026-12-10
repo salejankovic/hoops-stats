@@ -34,7 +34,13 @@ const App: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [config, setConfig] = useState<StorageConfig>(storageService.getConfig());
   const [activeTeam, setActiveTeam] = useState<TeamName>('Partizan');
+  const [reloadTick, setReloadTick] = useState(0);
   const hasInitialSyncedRef = useRef(false);
+  // Supabase emits a new user object on every token refresh (e.g. when a phone tab wakes up);
+  // only a different user id should trigger reloads.
+  const userId = user?.uid ?? null;
+  const loadSeqRef = useRef(0);
+  const pendingSavesRef = useRef(0);
 
   // Load app settings from Supabase on mount and when user changes
   // Only load when we have a confirmed user to avoid loading default settings prematurely
@@ -80,7 +86,7 @@ const App: React.FC = () => {
     setAppSettingsLoaded(false);
     hasInitialSyncedRef.current = false; // Reset sync flag when user changes
     loadSettings();
-  }, [user]);
+  }, [userId]);
 
   // Auto-sync teams/competitions from games to settings
   // IMPORTANT: Only run ONCE per session after initial load, not on every page refresh
@@ -144,7 +150,7 @@ const App: React.FC = () => {
         console.log('[AutoSync] No new teams/comps to add');
       }
     }
-  }, [user, games, appSettingsLoaded]);
+  }, [userId, games, appSettingsLoaded]);
 
   // Handle saving settings from the manager
   const handleSaveSettings = async (settings: AppSettings) => {
@@ -209,7 +215,10 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const init = async () => {
+      const seq = ++loadSeqRef.current;
       const loaded = await storageService.loadGames();
+      // A newer load (or a save) happened meanwhile: don't overwrite newer state with this result
+      if (seq !== loadSeqRef.current) return;
       // Migrate existing games without team field to Partizan
       const migratedGames = loaded.map(game => ({
         ...game,
@@ -225,21 +234,43 @@ const App: React.FC = () => {
       setGames(migratedGames);
     };
     init();
-  }, [user, config]);
+  }, [userId, config, reloadTick]);
+
+  // Pick up games added/edited on other devices when this tab comes back to the foreground
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && pendingSavesRef.current === 0) {
+        setReloadTick(t => t + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   const handleSaveGame = async (gameData: Partial<GameEntry>) => {
-    let newGames: GameEntry[];
+    let game: GameEntry;
     if (editingGame) {
       // Edits happen in a modal over the list, so the list stays where it was
-      newGames = games.map(g => g.id === editingGame.id ? { ...g, ...gameData } as GameEntry : g);
+      game = { ...editingGame, ...gameData } as GameEntry;
       setEditingGame(null);
     } else {
       // Add team to new game data
-      newGames = [{ ...gameData, team: activeTeam } as GameEntry, ...games];
+      game = { ...gameData, team: activeTeam } as GameEntry;
       setView('list');
     }
-    setGames(newGames);
-    await storageService.saveGames(newGames);
+    setGames(prev => {
+      const exists = prev.some(g => g.id === game.id);
+      return exists ? prev.map(g => (g.id === game.id ? game : g)) : [game, ...prev];
+    });
+
+    // Write only this game; ignore any list load that started before this save
+    loadSeqRef.current++;
+    pendingSavesRef.current++;
+    const ok = await storageService.saveGame(game);
+    pendingSavesRef.current--;
+    if (!ok) {
+      alert(`Saving "${game.opponent}" (${game.date}) to the cloud FAILED. It is only on this device for now — check your connection and save it again.`);
+    }
   };
 
   const handleEdit = (game: GameEntry) => {
@@ -248,10 +279,9 @@ const App: React.FC = () => {
 
   const handleDelete = async (id: string) => {
     if (confirm("Delete this game entry forever?")) {
-      const newGames = games.filter(g => g.id !== id);
-      setGames(newGames);
+      setGames(prev => prev.filter(g => g.id !== id));
+      loadSeqRef.current++;
       await storageService.deleteGame(id);
-      await storageService.saveGames(newGames);
     }
   };
 

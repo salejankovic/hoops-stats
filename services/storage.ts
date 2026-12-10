@@ -217,6 +217,8 @@ class StorageService {
     }
   }
 
+  // Replace the WHOLE list in the database. Only for explicit bulk actions (import, wipe, migration);
+  // normal adds/edits/deletes use saveGame/deleteGame.
   async saveGames(games: GameEntry[]): Promise<void> {
     // Always save to localStorage first
     localStorage.setItem(LOCAL_KEY, JSON.stringify(games));
@@ -266,6 +268,41 @@ class StorageService {
     } catch (error) {
       console.error('Error saving games to Supabase:', error);
       this.notifyStatusListeners('error');
+    }
+  }
+
+  // Save ONE game (add or edit). Only this row is written, so a device with an out-of-date list
+  // can never overwrite or delete games that were added/edited elsewhere.
+  async saveGame(game: GameEntry): Promise<boolean> {
+    // Keep the local cache in step
+    try {
+      const saved = localStorage.getItem(LOCAL_KEY);
+      const cached: GameEntry[] = saved ? JSON.parse(saved) : [];
+      const idx = cached.findIndex(g => g.id === game.id);
+      if (idx >= 0) cached[idx] = game; else cached.unshift(game);
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(cached));
+    } catch (e) {
+      console.error('Failed to update local games cache', e);
+    }
+
+    if (!this.client || !this.currentUser) {
+      this.notifyStatusListeners('offline');
+      return false;
+    }
+
+    try {
+      this.notifyStatusListeners('syncing');
+      const { error } = await this.client
+        .from('games')
+        .upsert({ id: game.id, user_id: this.currentUser.uid, payload: game }, { onConflict: 'id' });
+      if (error) throw error;
+      this.notifyStatusListeners('synced');
+      this.updateSyncTime();
+      return true;
+    } catch (error) {
+      console.error('Error saving game to Supabase:', error);
+      this.notifyStatusListeners('error');
+      return false;
     }
   }
 
