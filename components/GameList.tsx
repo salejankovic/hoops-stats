@@ -177,39 +177,67 @@ export const GameList: React.FC<GameListProps> = ({ games, onEdit, onDelete, act
 
   const displayGames = showBest ? [...filteredGamesForSeason].filter(g => !g.isDnp).sort((a, b) => b.stats.indexRating - a.stats.indexRating).slice(0, 10) : filteredGamesForSeason;
 
-  // Calculate season averages
+  // Calculate season averages, efficiency and highs for the current season/competition filter
   const seasonStats = useMemo(() => {
     const activeGames = filteredGamesForSeason.filter(g => !g.isDnp);
     if (activeGames.length === 0) return null;
 
-    const totalMinutes = activeGames.reduce((sum, g) => sum + g.stats.minutes, 0);
-    const totalPoints = activeGames.reduce((sum, g) => sum + g.stats.points, 0);
-    const totalRebounds = activeGames.reduce((sum, g) => sum + g.stats.rebounds, 0);
-    const totalAssists = activeGames.reduce((sum, g) => sum + g.stats.assists, 0);
-    const totalPIR = activeGames.reduce((sum, g) => sum + g.stats.indexRating, 0);
+    const gp = activeGames.length;
+    const sum = (f: (st: GameEntry['stats']) => number) => activeGames.reduce((acc, g) => acc + (Number(f(g.stats)) || 0), 0);
+    const max = (f: (st: GameEntry['stats']) => number) => Math.max(...activeGames.map(g => Number(f(g.stats)) || 0));
+    const avg = (total: number) => (total / gp).toFixed(1);
+    const pct = (made: number, att: number) => (att > 0 ? ((made / att) * 100).toFixed(1) : '0.0');
 
-    // Calculate shooting percentages
-    const total2PtMade = activeGames.reduce((sum, g) => sum + g.stats.twoPtMade, 0);
-    const total2PtAtt = activeGames.reduce((sum, g) => sum + g.stats.twoPtAtt, 0);
-    const total3PtMade = activeGames.reduce((sum, g) => sum + g.stats.threePtMade, 0);
-    const total3PtAtt = activeGames.reduce((sum, g) => sum + g.stats.threePtAtt, 0);
-    const totalFTMade = activeGames.reduce((sum, g) => sum + g.stats.ftMade, 0);
-    const totalFTAtt = activeGames.reduce((sum, g) => sum + g.stats.ftAtt, 0);
+    const pts = sum(st => st.points);
+    const ast = sum(st => st.assists);
+    const tov = sum(st => st.turnovers);
+    const fg2m = sum(st => st.twoPtMade), fg2a = sum(st => st.twoPtAtt);
+    const fg3m = sum(st => st.threePtMade), fg3a = sum(st => st.threePtAtt);
+    const ftm = sum(st => st.ftMade), fta = sum(st => st.ftAtt);
+    const fgm = fg2m + fg3m, fga = fg2a + fg3a;
 
-    const fg2Percentage = total2PtAtt > 0 ? ((total2PtMade / total2PtAtt) * 100).toFixed(1) : '0.0';
-    const fg3Percentage = total3PtAtt > 0 ? ((total3PtMade / total3PtAtt) * 100).toFixed(1) : '0.0';
-    const ftPercentage = totalFTAtt > 0 ? ((totalFTMade / totalFTAtt) * 100).toFixed(1) : '0.0';
+    // Double-double: 10+ in at least two of PTS/REB/AST/STL/BLK
+    const doubleDoubles = activeGames.filter(g =>
+      [g.stats.points, g.stats.rebounds, g.stats.assists, g.stats.steals, g.stats.blocks].filter(v => (Number(v) || 0) >= 10).length >= 2
+    ).length;
+
+    // Team record counts every game in the filter (DNP games included)
+    const wins = filteredGamesForSeason.filter(g => g.result === 'W').length;
+    const losses = filteredGamesForSeason.filter(g => g.result === 'L').length;
 
     return {
-      ppg: (totalPoints / activeGames.length).toFixed(1),
-      rpg: (totalRebounds / activeGames.length).toFixed(1),
-      apg: (totalAssists / activeGames.length).toFixed(1),
-      pir: (totalPIR / activeGames.length).toFixed(1),
-      mpg: (totalMinutes / activeGames.length).toFixed(1),
-      gamesPlayed: activeGames.length,
-      fg2Percentage,
-      fg3Percentage,
-      ftPercentage
+      gamesPlayed: gp,
+      // Per game
+      ppg: avg(pts),
+      rpg: avg(sum(st => st.rebounds)),
+      apg: avg(ast),
+      spg: avg(sum(st => st.steals)),
+      bpg: avg(sum(st => st.blocks)),
+      tpg: avg(tov),
+      fpg: avg(sum(st => st.fouls)),
+      fdpg: avg(sum(st => st.foulsDrawn)),
+      pir: avg(sum(st => st.indexRating)),
+      mpg: avg(sum(st => st.minutes)),
+      // Shooting & efficiency
+      fgPercentage: pct(fgm, fga),
+      fg2Percentage: pct(fg2m, fg2a),
+      fg3Percentage: pct(fg3m, fg3a),
+      ftPercentage: pct(ftm, fta),
+      fg2PerGame: `${avg(fg2m)}/${avg(fg2a)}`,
+      fg3PerGame: `${avg(fg3m)}/${avg(fg3a)}`,
+      ftPerGame: `${avg(ftm)}/${avg(fta)}`,
+      fgPerGame: `${avg(fgm)}/${avg(fga)}`,
+      efgPercentage: fga > 0 ? (((fgm + 0.5 * fg3m) / fga) * 100).toFixed(1) : '0.0',
+      tsPercentage: fga + fta > 0 ? ((pts / (2 * (fga + 0.44 * fta))) * 100).toFixed(1) : '0.0',
+      astToRatio: tov > 0 ? (ast / tov).toFixed(2) : ast > 0 ? '∞' : '0.00',
+      // Record & highs
+      record: `${wins}-${losses}`,
+      winPercentage: wins + losses > 0 ? Math.round((wins / (wins + losses)) * 100) : 0,
+      doubleDoubles,
+      highPts: max(st => st.points),
+      highReb: max(st => st.rebounds),
+      highAst: max(st => st.assists),
+      highPir: max(st => st.indexRating),
     };
   }, [filteredGamesForSeason]);
 
@@ -228,55 +256,74 @@ export const GameList: React.FC<GameListProps> = ({ games, onEdit, onDelete, act
   return (
     <div className="space-y-12">
       {/* Quick Stats Summary */}
-      {seasonStats && (
-        <div className={`${colors.cardBg} border-2 ${colors.cardBorder} rounded-2xl p-4 md:p-6`}>
-          <div className="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3 md:gap-4">
-            {/* PPG */}
-            <div className={`flex flex-col items-center justify-center p-3 rounded-xl border-2 ${colors.accentBg} ${colors.accentBorder}`}>
-              <span className={`${colors.accentText} font-black uppercase text-[10px] tracking-[0.2em] mb-1.5`}>PPG</span>
-              <span className={`font-black oswald text-3xl ${colors.accentText}`}>{seasonStats.ppg}</span>
-            </div>
-            {/* RPG */}
-            <div className={`flex flex-col items-center justify-center p-3 ${colors.statsBg} rounded-xl border ${colors.cardBorder}`}>
-              <span className={`${colors.mutedText} font-black uppercase text-[10px] tracking-[0.2em] mb-1.5`}>RPG</span>
-              <span className={`font-black oswald text-3xl ${colors.primaryText}`}>{seasonStats.rpg}</span>
-            </div>
-            {/* APG */}
-            <div className={`flex flex-col items-center justify-center p-3 ${colors.statsBg} rounded-xl border ${colors.cardBorder}`}>
-              <span className={`${colors.mutedText} font-black uppercase text-[10px] tracking-[0.2em] mb-1.5`}>APG</span>
-              <span className={`font-black oswald text-3xl ${colors.primaryText}`}>{seasonStats.apg}</span>
-            </div>
-            {/* PIR */}
-            <div className={`flex flex-col items-center justify-center p-3 rounded-xl border-2 ${colors.accentBg} ${colors.accentBorder}`}>
-              <span className={`${colors.accentText} font-black uppercase text-[10px] tracking-[0.2em] mb-1.5`}>PIR</span>
-              <span className={`font-black oswald text-3xl ${colors.accentText}`}>{seasonStats.pir}</span>
-            </div>
-            {/* 2PT % */}
-            <div className={`flex flex-col items-center justify-center p-3 ${colors.statsBg} rounded-xl border ${colors.cardBorder}`}>
-              <span className={`${colors.mutedText} font-black uppercase text-[10px] tracking-[0.2em] mb-1.5`}>2PT%</span>
-              <span className={`font-black oswald text-3xl ${colors.primaryText}`}>{seasonStats.fg2Percentage}%</span>
-            </div>
-            {/* 3PT % */}
-            <div className={`flex flex-col items-center justify-center p-3 ${colors.statsBg} rounded-xl border ${colors.cardBorder}`}>
-              <span className={`${colors.mutedText} font-black uppercase text-[10px] tracking-[0.2em] mb-1.5`}>3PT%</span>
-              <span className={`font-black oswald text-3xl ${colors.primaryText}`}>{seasonStats.fg3Percentage}%</span>
-            </div>
-            {/* FT % */}
-            <div className={`flex flex-col items-center justify-center p-3 ${colors.statsBg} rounded-xl border ${colors.cardBorder}`}>
-              <span className={`${colors.mutedText} font-black uppercase text-[10px] tracking-[0.2em] mb-1.5`}>FT%</span>
-              <span className={`font-black oswald text-3xl ${colors.primaryText}`}>{seasonStats.ftPercentage}%</span>
-            </div>
-            {/* Average Minutes - highlighted similar to PIR */}
-            <div className={`flex flex-col items-center justify-center p-3 ${colors.accentBg} rounded-xl border-2 ${colors.accentBorder} col-span-3 md:col-span-4 lg:col-span-1`}>
-              <span className={`${colors.accentText} font-black uppercase text-[10px] tracking-[0.2em] mb-1.5`}>MPG</span>
-              <div className="flex flex-col items-center">
-                <span className={`font-black oswald text-3xl ${colors.accentText}`}>{seasonStats.mpg}</span>
-                <span className={`text-xs ${colors.mutedText} font-bold mt-1`}>{seasonStats.gamesPlayed} GP</span>
+      {seasonStats && (() => {
+        type Tile = { label: string; value: string | number; sub?: string; highlight?: boolean; title?: string };
+        const groups: { title: string; cols: string; tiles: Tile[] }[] = [
+          {
+            title: 'Per game',
+            cols: 'grid-cols-3 md:grid-cols-5 lg:grid-cols-10',
+            tiles: [
+              { label: 'PPG', value: seasonStats.ppg, highlight: true, title: 'Points per game' },
+              { label: 'RPG', value: seasonStats.rpg, title: 'Rebounds per game' },
+              { label: 'APG', value: seasonStats.apg, title: 'Assists per game' },
+              { label: 'SPG', value: seasonStats.spg, title: 'Steals per game' },
+              { label: 'BPG', value: seasonStats.bpg, title: 'Blocks per game' },
+              { label: 'TOV', value: seasonStats.tpg, title: 'Turnovers per game' },
+              { label: 'PF', value: seasonStats.fpg, title: 'Fouls committed per game' },
+              { label: 'FD', value: seasonStats.fdpg, title: 'Fouls drawn per game' },
+              { label: 'PIR', value: seasonStats.pir, highlight: true, title: 'Performance index rating per game' },
+              { label: 'MPG', value: seasonStats.mpg, sub: `${seasonStats.gamesPlayed} GP`, highlight: true, title: 'Minutes per game' },
+            ],
+          },
+          {
+            title: 'Shooting & efficiency',
+            cols: 'grid-cols-3 md:grid-cols-4 lg:grid-cols-7',
+            tiles: [
+              { label: 'FG%', value: `${seasonStats.fgPercentage}%`, sub: seasonStats.fgPerGame, title: 'Field goals (2PT + 3PT), made/attempted per game' },
+              { label: '2PT%', value: `${seasonStats.fg2Percentage}%`, sub: seasonStats.fg2PerGame, title: '2-pointers, made/attempted per game' },
+              { label: '3PT%', value: `${seasonStats.fg3Percentage}%`, sub: seasonStats.fg3PerGame, title: '3-pointers, made/attempted per game' },
+              { label: 'FT%', value: `${seasonStats.ftPercentage}%`, sub: seasonStats.ftPerGame, title: 'Free throws, made/attempted per game' },
+              { label: 'eFG%', value: `${seasonStats.efgPercentage}%`, title: 'Effective FG%: counts a made 3 as 1.5 field goals' },
+              { label: 'TS%', value: `${seasonStats.tsPercentage}%`, title: 'True shooting %: scoring efficiency including free throws' },
+              { label: 'AST/TO', value: seasonStats.astToRatio, title: 'Assists per turnover' },
+            ],
+          },
+          {
+            title: 'Record & highs',
+            cols: 'grid-cols-3 md:grid-cols-4 lg:grid-cols-7',
+            tiles: [
+              { label: 'W-L', value: seasonStats.record, sub: `${seasonStats.winPercentage}% wins`, title: 'Team record in these games' },
+              { label: 'DBL-DBL', value: seasonStats.doubleDoubles, title: 'Games with 10+ in two of PTS/REB/AST/STL/BLK' },
+              { label: 'HIGH PTS', value: seasonStats.highPts, title: 'Most points in a game' },
+              { label: 'HIGH REB', value: seasonStats.highReb, title: 'Most rebounds in a game' },
+              { label: 'HIGH AST', value: seasonStats.highAst, title: 'Most assists in a game' },
+              { label: 'HIGH PIR', value: seasonStats.highPir, title: 'Highest PIR in a game' },
+            ],
+          },
+        ];
+        return (
+          <div className={`${colors.cardBg} border-2 ${colors.cardBorder} rounded-2xl p-4 md:p-6 space-y-5`}>
+            {groups.map(group => (
+              <div key={group.title}>
+                <p className={`${colors.mutedText} font-black uppercase text-[10px] tracking-[0.3em] mb-2`}>{group.title}</p>
+                <div className={`grid ${group.cols} gap-3 md:gap-4`}>
+                  {group.tiles.map(tile => (
+                    <div
+                      key={tile.label}
+                      title={tile.title}
+                      className={`flex flex-col items-center justify-center p-3 rounded-xl ${tile.highlight ? `border-2 ${colors.accentBg} ${colors.accentBorder}` : `border ${colors.statsBg} ${colors.cardBorder}`}`}
+                    >
+                      <span className={`${tile.highlight ? colors.accentText : colors.mutedText} font-black uppercase text-[10px] tracking-[0.2em] mb-1.5`}>{tile.label}</span>
+                      <span className={`font-black oswald text-2xl md:text-3xl ${tile.highlight ? colors.accentText : colors.primaryText}`}>{tile.value}</span>
+                      {tile.sub && <span className={`text-xs ${colors.mutedText} font-bold mt-1`}>{tile.sub}</span>}
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
+            ))}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <div className="space-y-6">
         {/* Season Tabs */}
